@@ -41,6 +41,49 @@ def textgenrnn_sample(preds, temperature, interactive=False, top_n=3):
     return index
 
 
+def textgenrnn_interactive_input(options, text, collapse_char, meta_token):
+    print('Controls:\n\ts: stop.\tx: backspace.\to: write your own.')
+    print('\nOptions:')
+
+    for i, option in enumerate(options, 1):
+        print('\t{}: {}'.format(i, option))
+
+    print('\nProgress: {}'.format(collapse_char.join(text)[len(meta_token):]))
+    print('\nYour choice?')
+
+    while True:
+        user_input = input('> ')
+
+        try:
+            user_input_int = int(user_input)
+            if 1 <= user_input_int <= len(options):
+                next_char = options[user_input_int - 1]
+                text += [next_char]
+                break
+            else:
+                print('Please enter a number between 1 and {}!'.format(
+                    len(options)))
+        except ValueError:
+            if user_input == 's':
+                next_char = meta_token
+                text += [next_char]
+                break
+            elif user_input == 'o':
+                other = input('> ')
+                text += [other]
+                break
+            elif user_input == 'x':
+                try:
+                    if len(text) > 0:
+                        del text[-1]
+                except IndexError:
+                    pass
+                break
+            else:
+                print('That\'s not an option!')
+    return text
+
+
 def textgenrnn_generate(model, vocab,
                         indices_char, temperature=0.5,
                         maxlen=40, meta_token='<s>',
@@ -62,7 +105,7 @@ def textgenrnn_generate(model, vocab,
     # If generating word level, must add spaces around each punctuation.
     # https://stackoverflow.com/a/3645946/9314418
     if word_level and prefix:
-        punct = '!"#$%&()*+,-./:;<=>?@[\]^_`{|}~\\n\\t\'‘’“”’–—'
+        punct = '!"#$%&()*+,-./:;<=>?@[\\]^_`{|}~\\n\\t\'‘’“”’–—'
         prefix = re.sub('([{}])'.format(punct), r' \1 ', prefix)
         prefix = re.sub(' {2,}', r' ', prefix)
         prefix_t = [x.lower() for x in prefix.split(' ')]
@@ -109,34 +152,11 @@ def textgenrnn_generate(model, vocab,
                 top_n=top_n
             )
             options = [indices_char[idx] for idx in options_index]
-            print('Controls:\n\ts: stop.\tx: backspace.\to: write your own.')
-            print('\nOptions:')
+            text = textgenrnn_interactive_input(
+                options, text, collapse_char, meta_token)
 
-            for i, option in enumerate(options, 1):
-                print('\t{}: {}'.format(i, option))
-
-            print('\nProgress: {}'.format(collapse_char.join(text)[3:]))
-            print('\nYour choice?')
-            user_input = input('> ')
-
-            try:
-                user_input = int(user_input)
-                next_char = options[user_input-1]
-                text += [next_char]
-            except ValueError:
-                if user_input == 's':
-                    next_char = '<s>'
-                    text += [next_char]
-                elif user_input == 'o':
-                    other = input('> ')
-                    text += [other]
-                elif user_input == 'x':
-                    try:
-                        del text[-1]
-                    except IndexError:
-                        pass
-                else:
-                    print('That\'s not an option!')
+            if len(text) > 0 and text[-1] == meta_token:
+                end = True
 
     # if single text, ignore sequences generated w/ padding
     # if not single text, remove the <s> meta_tokens
@@ -151,8 +171,8 @@ def textgenrnn_generate(model, vocab,
 
     # If word level, remove spaces around punctuation for cleanliness.
     if word_level:
-        left_punct = "!%),.:;?@\]_}\\n\\t'"
-        right_punct = "$(\[_\\n\\t'"
+        left_punct = "!%),.:;?@\\]_}\\n\\t'"
+        right_punct = "$(\\[_\\n\\t'"
         punct = '\\n\\t'
 
         text_joined = re.sub(" ([{}]) ".format(
